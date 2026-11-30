@@ -2,7 +2,7 @@
   "expo": {
     "name": "La Estantería",
     "slug": "estanteria",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "orientation": "default",
     "scheme": "estanteria",
     "userInterfaceStyle": "automatic",
@@ -13,10 +13,12 @@
     ],
     "android": {
       "package": "com.ikerlorente11.estanteria",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#261e1b"
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
+        "backgroundColor": "#d9822b"
       },
       "permissions": [
         "android.permission.INTERNET",
@@ -294,6 +296,7 @@
     },
     "plugins": [
       "expo-dev-client",
+      "./plugins/withLocalSigning",
       [
         "expo-build-properties",
         {

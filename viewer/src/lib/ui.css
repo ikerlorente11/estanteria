@@ -29,7 +29,20 @@ p:has(> .es-spin:first-child):not(.es-reader-loading) { display: flex; align-ite
 /* ---- sidebar ---- */
 .es-side { grid-area: side; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 12px 12px; min-height: 0; border-right: 1px solid var(--es-line); }
 .es-brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 4px; font-size: 18px; letter-spacing: -.01em; }
-.es-brand-mark { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--es-accent); color: #fff; font-size: 18px; }
+.es-brand-mark { position: relative; width: 34px; height: 34px; border-radius: 10px; display: inline-flex; flex: none;
+  background: linear-gradient(135deg, #faba60, #c06418); }
+/* the app's icon in small: four books and one leaning on a shelf (the markup's icon stays for screen readers' sake) */
+.es-brand-mark > .es-i { display: none; }
+.es-brand-mark::before { content: ''; position: absolute; left: 6px; top: 8px; width: 22px; height: 18px;
+  filter: drop-shadow(0 1px 1px rgba(60, 25, 0, .35));
+  background:
+    linear-gradient(#fff, #fff) 0 100% / 22px 2px no-repeat,
+    linear-gradient(#fff, #fff) 0 1px / 3px 15px no-repeat,
+    linear-gradient(#ffecd4, #ffecd4) 4px 4px / 3.5px 12px no-repeat,
+    linear-gradient(#fff, #fff) 8.5px 0 / 2.8px 16px no-repeat,
+    linear-gradient(#fff4e6, #fff4e6) 12.3px 3px / 3.2px 13px no-repeat; }
+.es-brand-mark::after { content: ''; position: absolute; left: 21.5px; top: 12px; width: 3px; height: 12px; background: #fff;
+  border-radius: 1px; transform: rotate(16deg); transform-origin: 50% 100%; }
 .es-nav { display: grid; gap: 2px; padding: 4px; border-radius: 12px; background: var(--es-surface-2); }
 .es-nav a { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; text-decoration: none; font-weight: 600; }
 .es-nav a:hover { background: var(--es-surface-3); }

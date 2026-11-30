@@ -16,6 +16,14 @@ export type ChangelogPlatform = 'android' | 'desktop'
 export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
   android: [
     {
+      version: '0.6.0',
+      date: '2026-11-30',
+      notes: [
+        { es: 'Icono nuevo: libros en una balda sobre el ámbar de la app, también con los iconos temáticos de Android.',
+          en: 'New icon: books on a shelf on the app’s amber, also with Android’s themed icons.' },
+      ],
+    },
+    {
       version: '0.5.5',
       date: '2026-11-25',
       notes: [
@@ -177,6 +185,14 @@ export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
     },
   ],
   desktop: [
+    {
+      version: '0.6.6',
+      date: '2026-11-30',
+      notes: [
+        { es: 'Icono nuevo: libros en una balda sobre el ámbar de la app, también en la barra de tareas y la bandeja.',
+          en: 'New icon: books on a shelf on the app’s amber, also on the taskbar and in the tray.' },
+      ],
+    },
     {
       version: '0.6.5',
       date: '2026-11-25',

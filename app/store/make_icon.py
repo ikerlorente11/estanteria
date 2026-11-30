@@ -1,127 +1,127 @@
-"""La Estantería's icon: a shelf of books, comics and manga on a warm dark background.
-Drawn at 4x and scaled down (smooth edges). Writes the app's icon, adaptive foreground, splash and
-the Play Store's 512 px icon."""
-import math
+"""La Estantería's icon: light books on a shelf, on the app's amber in a diagonal gradient (the same family as El
+Reproductor's and El Puntero's), drawn at 4x and scaled down.
+  python make_icon.py <assets dir> <store dir> [<desktop app-icon.png>]
+Writes the app's icon, the adaptive icon (foreground, background and monochrome), the splash, the Play Store's 512 px
+icon and source and, if given, the desktop app's source icon (`npx tauri icon` makes the rest)."""
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
-S = 4                      # supersampling
+S = 4
 N = 1024 * S
 OUT = Path(sys.argv[1])
 PLAY = Path(sys.argv[2])
+DESKTOP = Path(sys.argv[3]) if len(sys.argv) > 3 else None
 
-BG_TOP = (44, 34, 30)      # warm charcoal
-BG_BOTTOM = (22, 19, 22)
-ACCENT = (217, 130, 43)    # the app's orange
-ACCENT_DARK = (168, 92, 26)
-
-
-def gradient(size, top, bottom, radial=True):
-    img = Image.new('RGB', (size, size))
-    px = img.load()
-    cx, cy = size * 0.5, size * 0.38
-    rmax = math.hypot(size, size) * 0.62
-    for y in range(size):
-        for x in range(0, size):
-            t = min(1.0, math.hypot(x - cx, y - cy) / rmax) if radial else y / size
-            px[x, y] = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
-    return img
+A_LIGHT = (250, 186, 96)
+A_DARK = (192, 100, 24)
+BAND = (217, 130, 43, 255)          # #d9822b, the app's accent
+BAND_SOFT = (217, 130, 43, 150)
+WHITE = (255, 255, 255, 255)
+CREAM = (255, 236, 212, 255)
+CREAM_2 = (255, 244, 230, 255)
 
 
-def art(scale=1.0):
-    """The shelf and its books, centred, on transparent; `scale` 1 fills ~70 % of the side."""
-    layer = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    u = N / 1024 * scale                       # one unit of the 1024 design
-    ox = N / 2 - 512 * u                        # the design's origin, centred
-    oy = N / 2 - 512 * u
+def background():
+    """top-left light to bottom-right dark, with a soft light at the top left"""
+    g = Image.new('RGB', (256, 256))
+    px = g.load()
+    for y in range(256):
+        for x in range(256):
+            t = (x + y) / 510
+            px[x, y] = tuple(int(A_LIGHT[i] + (A_DARK[i] - A_LIGHT[i]) * t) for i in range(3))
+    g = g.resize((N, N), Image.BICUBIC).convert('RGBA')
+    glow = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    r = N * 0.42
+    ImageDraw.Draw(glow).ellipse([N * 0.18 - r, N * 0.14 - r, N * 0.18 + r, N * 0.14 + r], fill=(255, 255, 255, 50))
+    g.alpha_composite(glow.filter(ImageFilter.GaussianBlur(N * 0.12)))
+    return g
 
-    def P(x, y):
-        return (ox + x * u, oy + y * u)
 
-    def rect(x0, y0, x1, y1, fill, r=10):
-        d.rounded_rectangle([P(x0, y0), P(x1, y1)], radius=r * u, fill=fill)
+def shadowed(layer, k=1.0):
+    a = layer.getchannel('A').point(lambda v: v * 100 // 255)
+    sh = Image.new('RGBA', layer.size, (60, 25, 0, 0))
+    sh.putalpha(a)
+    sh = sh.filter(ImageFilter.GaussianBlur(N * 0.022 * k))
+    out = Image.new('RGBA', layer.size, (0, 0, 0, 0))
+    out.alpha_composite(sh, (0, int(N * 0.012 * k)))
+    out.alpha_composite(layer)
+    return out
 
-    base = 690                                  # the shelf's top
-    # books, left to right: (x, width, height, colour, bands colour, kind)
+
+def book(w, h, color, bands, r, cut=False):
+    """an upright book (w x h px) with bands across its spine, as its own layer; cut: the bands see-through"""
+    l = Image.new('RGBA', (int(w), int(h)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(l)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=color)
+    mask = Image.new('L', l.size, 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=255)
+    for y0, y1, c in bands:
+        if cut:
+            md.rectangle([0, h * y0, w, h * y1], fill=0)
+        else:
+            d.rectangle([0, h * y0, w, h * y1], fill=c)
+    l.putalpha(mask)
+    return l
+
+
+def shelf(scale=1.0, mono=False):
+    """four books standing and one leaning on a shelf, centred, on transparent; scale 1 is the full icon's.
+    mono: all white with the bands cut out (Android's themed icon: only the shape counts)"""
+    fg = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    u = N * scale
+    c = N / 2
+    base = c + u * 0.20                 # the top of the shelf
+    W = u * 0.105
+    R = u * 0.022
     books = [
-        (232, 86, 330, (243, 230, 208), (217, 130, 43), 'book'),
-        (326, 70, 280, (47, 127, 134), (233, 214, 176), 'manga'),
-        (404, 96, 372, (184, 69, 60), (243, 230, 208), 'book'),
-        (508, 64, 300, (224, 176, 74), (110, 64, 22), 'comic'),
-        (580, 80, 344, (243, 230, 208), (47, 127, 134), 'manga'),
+        (1.0, 0.50, WHITE, [(0.14, 0.20, BAND), (0.80, 0.86, BAND)]),
+        (1.15, 0.43, CREAM, [(0.40, 0.58, BAND_SOFT)]),
+        (0.9, 0.55, WHITE, [(0.10, 0.14, BAND), (0.18, 0.22, BAND), (0.84, 0.88, BAND)]),
+        (1.05, 0.47, CREAM_2, [(0.16, 0.26, BAND_SOFT), (0.78, 0.84, BAND_SOFT)]),
     ]
-    shadow = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    for x, w, h, c, band, kind in books:
-        sd.rounded_rectangle([P(x + 8, base - h + 10), P(x + w + 8, base + 4)], radius=12 * u, fill=(0, 0, 0, 120))
-    # the leaning one, on the right
-    lean = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(lean)
-    lx, lw, lh = 742, 80, 300
-    ld.rounded_rectangle([P(lx, base - lh), P(lx + lw, base)], radius=12 * u, fill=(120, 96, 160))
-    for k, yy in enumerate((base - lh + 46, base - 70)):
-        ld.rectangle([P(lx, yy), P(lx + lw, yy + 16)], fill=(236, 222, 245))
-    ld.rounded_rectangle([P(lx + 22, base - lh + 110), P(lx + lw - 22, base - lh + 190)], radius=8 * u, fill=(236, 222, 245, 200))
-    # leaning on the last one: turned on its foot, its top against that book
-    pivot = P(lx, base)
-    lean = lean.rotate(16, resample=Image.BICUBIC, center=pivot)
-    lean_shadow = lean.split()[3].point(lambda a: int(a * 0.45))
-    shadow.paste((0, 0, 0, 255), (int(10 * u), int(8 * u)), lean_shadow)
-
-    layer.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10 * u)))
-    for x, w, h, c, band, kind in books:
-        top = base - h
-        rect(x, top, x + w, base, c, 12)
-        # a light edge on the left: the spine's roundness
-        d.rounded_rectangle([P(x, top), P(x + w * 0.22, base)], radius=12 * u, fill=tuple(min(255, v + 18) for v in c))
-        rect(x + w * 0.12, top, x + w, base, c, 12)
-        if kind == 'book':
-            for yy in (top + 40, top + 62, base - 70):
-                d.rectangle([P(x, yy), P(x + w, yy + 10)], fill=band)
-            rect(x + w * 0.28, top + 110, x + w * 0.72, top + 200, band + (255,), 6)
-        elif kind == 'manga':
-            d.rectangle([P(x, top + 34), P(x + w, top + 120)], fill=band)
-            # a volume number
-            d.ellipse([P(x + w / 2 - 16, base - 92), P(x + w / 2 + 16, base - 60)], fill=band)
-        else:                                       # a comic: a bold band and a burst
-            d.rectangle([P(x, top + 30), P(x + w, top + 70)], fill=band)
-            cx, cy, r = x + w / 2, top + 150, 22
-            pts = []
-            for i in range(16):
-                rr = r if i % 2 == 0 else r * 0.55
-                a = math.pi * 2 * i / 16
-                pts.append(P(cx + rr * math.cos(a), cy + rr * math.sin(a)))
-            d.polygon(pts, fill=band)
-    layer.alpha_composite(lean)
-    # the shelf: a plank with a lighter top edge
-    plank = [P(196, base), P(828, base + 52)]
-    d.rounded_rectangle([P(204, base + 10), P(836, base + 62)], radius=14 * u, fill=(0, 0, 0, 110))
-    d.rounded_rectangle(plank, radius=14 * u, fill=ACCENT)
-    d.rounded_rectangle([P(196, base + 30), P(828, base + 52)], radius=10 * u, fill=ACCENT_DARK)
-    d.rectangle([P(206, base + 28), P(818, base + 34)], fill=ACCENT_DARK)
-    return layer
+    total = sum(b[0] * W for b in books) + W * 0.18 * (len(books) - 1) + W * 1.1
+    x = c - total / 2 - W * 0.15
+    for ws, hs, col, bands in books:
+        w, h = W * ws, u * hs
+        fg.alpha_composite(book(w, h, WHITE if mono else col, bands, R, mono), (int(x), int(base - h)))
+        x += w + W * 0.18
+    lean = book(W, u * 0.42, WHITE, [(0.12, 0.18, BAND), (0.50, 0.70, BAND_SOFT)], R, mono)
+    lean = lean.rotate(-16, expand=True, resample=Image.BICUBIC)
+    fg.alpha_composite(lean, (int(x - W * 0.05), int(base - lean.size[1])))
+    sw = u * 0.70
+    ImageDraw.Draw(fg).rounded_rectangle([c - sw / 2, base + u * 0.008, c + sw / 2, base + u * 0.062],
+                                         radius=u * 0.027, fill=WHITE)
+    return fg
 
 
 def down(img, size):
     return img.resize((size, size), Image.LANCZOS)
 
 
-def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    PLAY.mkdir(parents=True, exist_ok=True)
-    bg = gradient(N // 8, BG_TOP, BG_BOTTOM).resize((N, N), Image.BICUBIC).convert('RGBA')
-    # the full icon (launchers without masks, the store): background and art, full bleed
-    full = bg.copy()
-    full.alpha_composite(art(1.0))
-    down(full, 1024).save(OUT / 'icon.png')
-    down(full, 512).convert('RGB').save(PLAY / 'icono-512.png')
-    # adaptive: the art inside the safe zone (the launcher masks it to a circle, a squircle…)
-    down(art(0.74), 1024).save(OUT / 'adaptive-icon.png')
-    # splash: the art alone, on the app's dark splash colour
-    down(art(0.9), 1024).save(OUT / 'splash-icon.png')
-    print('ok')
+OUT.mkdir(parents=True, exist_ok=True)
+PLAY.mkdir(parents=True, exist_ok=True)
 
+full = background()
+full.alpha_composite(shadowed(shelf()))
+down(full, 1024).save(OUT / 'icon.png')
+down(full, 1024).convert('RGB').save(PLAY / 'icono-fuente.png')
+down(full, 512).convert('RGB').save(PLAY / 'icono-512.png')
 
-main()
+# adaptive: launchers show the middle 2/3 of the canvas, so the art at 2/3 keeps the same proportions
+down(shadowed(shelf(2 / 3), 2 / 3), 1024).save(OUT / 'adaptive-icon.png')
+down(background(), 1024).save(OUT / 'adaptive-background.png')
+down(shelf(2 / 3, mono=True), 1024).save(OUT / 'adaptive-monochrome.png')
+
+# splash and desktop: the rounded square (no mask there)
+tile = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+r = N * 0.46
+mask = Image.new('L', (N, N), 0)
+ImageDraw.Draw(mask).rounded_rectangle([N / 2 - r, N / 2 - r, N / 2 + r, N / 2 + r], radius=r * 0.45, fill=255)
+tile.paste(background(), (0, 0), mask)
+tile.alpha_composite(shadowed(shelf(0.92)))
+down(tile, 1024).save(OUT / 'splash-icon.png')
+if DESKTOP:
+    down(tile, 1024).save(DESKTOP)
+print('ok')

@@ -3,7 +3,7 @@
 
 import { t } from './i18n.ts'
 
-export type Kind = 'comic' | 'pdf' | 'book' | 'video'
+export type Kind = 'comic' | 'manga' | 'pdf' | 'book' | 'video'
 /** comics: cbz, cbr, cb7, cbt and folders of images; documents by pages: pdf and djvu (djvu only from the service);
  * books: epub, mobi (also azw, azw3, prc), fb2, fbz and txt; videos (kept from Telegram, say): mp4, webm, mkv, mov */
 export type Format = 'cbz' | 'cbr' | 'cb7' | 'cbt' | 'folder' | 'pdf' | 'djvu' | 'epub' | 'mobi' | 'fb2' | 'fbz' | 'txt'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Api } from '../src/lib/api.ts'
-import { LOCAL_BASE, LocalShelf, guess, type ShelfBackend } from '../src/lib/local.ts'
+import { LOCAL_BASE, LocalShelf, guess, kindOf, type ShelfBackend } from '../src/lib/local.ts'
 import { Offline, type OfflineBackend, type OfflineProgress } from '../src/lib/offline.ts'
 
 const comic = { id: 7, source_id: null, path: '/Lectura/A/A 1.cbz', folder: 'A', name: 'A 1.cbz', format: 'cbz', kind: 'comic', size: 10, modified: 1, title: 'Uno',
@@ -165,4 +165,13 @@ assert.ok((await api.items({ source: '-1' })).some((i) => i.id === added.id))
 assert.equal(shelf.uploadPath(L2), 'Comics/Saga/Extra/Saga 02.pdf')
 assert.equal(shelf.uploadPath(L2, ['Cómics/Avatar', 'Libros']), 'Cómics/Saga/Extra/Saga 02.pdf')    // the server's spelling
 assert.equal(shelf.uploadPath(L3), 'Libros/Libro.epub')
+// its tab: a PDF in a library «Cómics» is a comic (and in «Manga», a manga); a book stays a book
+assert.equal((await api.item(L2)).kind, 'comic')
+assert.equal(kindOf('pdf', ['Manga', 'ONE PIECE']), 'manga')
+assert.equal(kindOf('cbz', ['Comics', 'Avatar']), 'comic')
+assert.equal(kindOf('pdf', ['Comics', 'Avatar', 'Novelas']), 'pdf')       // the nearest folder says it
+assert.equal(kindOf('pdf', ['Documentos']), 'pdf')
+assert.equal(kindOf('pdf', []), 'pdf')
+assert.equal(kindOf('epub', ['Manga']), 'book')
+assert.equal(kindOf('cbz', ['Descargas'], 'manga'), 'manga')
 console.log('offline ok')

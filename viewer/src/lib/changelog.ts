@@ -16,6 +16,14 @@ export type ChangelogPlatform = 'android' | 'desktop'
 export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
   android: [
     {
+      version: '0.6.3',
+      date: '2026-12-01',
+      notes: [
+        { es: 'Cada cosa en su pestaña: lo que está en una carpeta «Cómics» sale en Cómics aunque sea un PDF, y lo de una carpeta «Manga» en la pestaña nueva Manga. Lo demás, por su formato, como hasta ahora.',
+          en: 'Everything in its tab: what is in a «Comics» folder shows in Comics even if it is a PDF, and what is in a «Manga» folder in the new Manga tab. The rest, by its format, as until now.' },
+      ],
+    },
+    {
       version: '0.6.2',
       date: '2026-12-01',
       notes: [
@@ -209,6 +217,14 @@ export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
     },
   ],
   desktop: [
+    {
+      version: '0.6.9',
+      date: '2026-12-01',
+      notes: [
+        { es: 'Cada cosa en su pestaña: lo que está en una carpeta «Cómics» sale en Cómics aunque sea un PDF, y lo de una carpeta «Manga» en la pestaña nueva Manga. Lo demás, por su formato, como hasta ahora.',
+          en: 'Everything in its tab: what is in a «Comics» folder shows in Comics even if it is a PDF, and what is in a «Manga» folder in the new Manga tab. The rest, by its format, as until now.' },
+      ],
+    },
     {
       version: '0.6.8',
       date: '2026-12-01',

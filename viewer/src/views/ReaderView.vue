@@ -6,7 +6,7 @@
       <button class="es-btn" @click="store.back()">{{ t('Volver') }}</button>
     </div>
     <VideoPlayer v-else-if="item && item.kind === 'video'" :item="item" />
-    <PdfReader v-else-if="item && item.kind === 'pdf' && asDoc" :item="item" :start-page="sharedStart ?? startPage" @changed="changed" />
+    <PdfReader v-else-if="item && asDoc" :item="item" :start-page="sharedStart ?? startPage" @changed="changed" />
     <ComicReader v-else-if="item && item.kind !== 'book'" :item="item" :start-page="sharedStart ?? startPage" :source="djvu ? (p, w) => djvu!.image(p, w) : undefined" @changed="changed" />
     <BookReader v-else-if="item && BOOK_FORMATS.includes(item.format)" :item="item" @changed="changed" />
     <div v-else-if="item" class="es-reader-loading">

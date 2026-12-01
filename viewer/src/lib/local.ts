@@ -106,7 +106,8 @@ const LOCAL_BOOKS: LocalFormat[] = ['epub', 'mobi', 'fb2', 'fbz', 'txt']
 export const SHELF_FOLDERS = { manga: 'Manga', comic: 'Comics', book: 'Libros', pdf: 'Documentos', video: 'Vídeos' } as const
 type Place = keyof typeof SHELF_FOLDERS
 const SHELF_ALIASES: Record<Place, string[]> = {
-  manga: ['manga', 'mangas'], comic: ['comics', 'comic'], book: ['libros', 'libro', 'books'], pdf: ['documentos', 'documents', 'pdf'],
+  manga: ['manga', 'mangas'], comic: ['comics', 'comic', 'tebeos'], book: ['libros', 'libro', 'books', 'novelas', 'novela'],
+  pdf: ['documentos', 'documents', 'pdf'],
   video: ['videos', 'video'],
 }
 /** What a folder's name says it holds (Cómics, comics, Manga…), if it says. */
@@ -166,8 +167,20 @@ function shelfFolder(f: LocalFile): string {
   return (meta.series || seriesOfTitle(meta.title)).replace(/[\\/]+/g, ' ').trim()
 }
 
-function kindOf(format: LocalFormat): Item['kind'] {
+function formatKind(format: LocalFormat): Item['kind'] {
   return LOCAL_BOOKS.includes(format) ? 'book' : LOCAL_VIDEOS.includes(format) ? 'video' : format === 'pdf' || format === 'djvu' ? 'pdf' : 'comic'
+}
+
+/** Where a file shows (its tab), like the service does for Lectura: a book or a video by its format; anything read
+ * by pages (an archive, a PDF) by what its catalog said, else by the nearest folder that says what it holds
+ * («Manga/…», «Cómics/…»: a PDF of comics is a comic; «Libros», «Documentos» leave it to its format), else by
+ * its format. `folders`: from the top down. */
+export function kindOf(format: LocalFormat, folders: string[] = [], catalog?: CatalogMeta['kind']): Item['kind'] {
+  const own = formatKind(format)
+  if (own === 'book' || own === 'video') return own
+  if (catalog === 'manga' || catalog === 'comic') return catalog
+  const place = [...folders].reverse().map(placeOf).find(Boolean)
+  return place === 'manga' || place === 'comic' ? place : own
 }
 
 export class LocalShelf {
@@ -288,11 +301,17 @@ export class LocalShelf {
     const g = guess({ folder, name: f.name })
     const prepared = this.prepared.get(id)
     return {
-      id, source_id: -rootOf(f), path: f.path, folder, name: f.name, format: f.format, kind: kindOf(f.format), size: f.size,
+      id, source_id: -rootOf(f), path: f.path, folder, name: f.name, format: f.format, kind: this.kindOf(f), size: f.size,
       modified: f.modified, title: (rootOf(f) === DOWNLOADS_ROOT && catalogMeta[f.id]?.title) || g.title, series: g.series, number: g.number, author: null, year: null, summary: null,
       pages: prepared?.pages || 0, direction: 'ltr', cover: true, state: 'ready', error: null, added: f.modified, updated: f.modified,
       meta: { local: true, root: rootOf(f), rootName: this.rootName(rootOf(f)) }, progress: null,
     }
+  }
+
+  /** A file's tab: by its catalog, its library's name and its folders, or its format. */
+  private kindOf(f: LocalFile): Item['kind'] {
+    const folders = [f.root === LOOSE_ROOT ? '' : this.rootName(f.root), ...(f.folder ? f.folder.split('/') : [])]
+    return kindOf(f.format, folders, catalogMeta[f.id]?.kind)
   }
 
   /** The item ready to read: its pages counted (once). */
@@ -391,7 +410,7 @@ export class LocalShelf {
     const meta = catalogMeta[id]
     const segs = f.folder ? f.folder.split('/').filter(Boolean) : []
     const named = [f.root === LOOSE_ROOT ? '' : this.rootName(f.root), ...segs].map(placeOf).find(Boolean)
-    const kind = kindOf(f.format)
+    const kind = formatKind(f.format)
     const place: Place = meta ? (meta.kind === 'manga' ? 'manga' : meta.kind === 'book' ? 'book' : meta.kind === 'video' ? 'video' : 'comic')
       : named || (kind === 'book' ? 'book' : kind === 'pdf' ? 'pdf' : 'comic')
     // the folder that says what it is is the top one there: not repeated below it

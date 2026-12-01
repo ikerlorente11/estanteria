@@ -67,9 +67,10 @@ def book(w, h, color, bands, r, cut=False):
 
 
 def shelf(scale=1.0, mono=False):
-    """four books standing and one leaning on a shelf, centred, on transparent; scale 1 is the full icon's.
+    """four books standing and one leaning on a shelf, on transparent; scale 1 is the full icon's. The books, the
+    leaning one with them, are centred by what they really take (the leaning one reaches further right than the shelf
+    did, which put the whole off to the right), and the shelf runs under them with the same margin on each side.
     mono: all white with the bands cut out (Android's themed icon: only the shape counts)"""
-    fg = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     u = N * scale
     c = N / 2
     base = c + u * 0.20                 # the top of the shelf
@@ -81,16 +82,20 @@ def shelf(scale=1.0, mono=False):
         (0.9, 0.55, WHITE, [(0.10, 0.14, BAND), (0.18, 0.22, BAND), (0.84, 0.88, BAND)]),
         (1.05, 0.47, CREAM_2, [(0.16, 0.26, BAND_SOFT), (0.78, 0.84, BAND_SOFT)]),
     ]
-    total = sum(b[0] * W for b in books) + W * 0.18 * (len(books) - 1) + W * 1.1
-    x = c - total / 2 - W * 0.15
+    # the books drawn first on their own, from x = 0, to measure them
+    group = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    x = 0.0
     for ws, hs, col, bands in books:
         w, h = W * ws, u * hs
-        fg.alpha_composite(book(w, h, WHITE if mono else col, bands, R, mono), (int(x), int(base - h)))
+        group.alpha_composite(book(w, h, WHITE if mono else col, bands, R, mono), (int(x), int(base - h)))
         x += w + W * 0.18
     lean = book(W, u * 0.42, WHITE, [(0.12, 0.18, BAND), (0.50, 0.70, BAND_SOFT)], R, mono)
     lean = lean.rotate(-16, expand=True, resample=Image.BICUBIC)
-    fg.alpha_composite(lean, (int(x - W * 0.05), int(base - lean.size[1])))
-    sw = u * 0.70
+    group.alpha_composite(lean, (int(x - W * 0.05), int(base - lean.size[1])))
+    left, _, right, _ = group.getbbox()
+    fg = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    fg.alpha_composite(group, (int(round(c - (left + right) / 2)), 0))
+    sw = (right - left) + W * 0.4
     ImageDraw.Draw(fg).rounded_rectangle([c - sw / 2, base + u * 0.008, c + sw / 2, base + u * 0.062],
                                          radius=u * 0.027, fill=WHITE)
     return fg

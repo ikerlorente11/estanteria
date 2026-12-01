@@ -16,6 +16,14 @@ export type ChangelogPlatform = 'android' | 'desktop'
 export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
   android: [
     {
+      version: '0.6.2',
+      date: '2026-12-01',
+      notes: [
+        { es: 'El icono, centrado: el libro inclinado lo llevaba hacia la derecha (se notaba sobre todo al abrir la app).',
+          en: 'The icon, centred: the leaning book pulled it to the right (it showed most when opening the app).' },
+      ],
+    },
+    {
       version: '0.6.1',
       date: '2026-12-01',
       notes: [
@@ -201,6 +209,14 @@ export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
     },
   ],
   desktop: [
+    {
+      version: '0.6.8',
+      date: '2026-12-01',
+      notes: [
+        { es: 'El icono, centrado: el libro inclinado lo llevaba hacia la derecha.',
+          en: 'The icon, centred: the leaning book pulled it to the right.' },
+      ],
+    },
     {
       version: '0.6.7',
       date: '2026-12-01',

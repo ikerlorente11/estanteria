@@ -8,6 +8,7 @@
  * here (in this device's storage) and is sent when the service answers again. */
 import { reactive } from 'vue'
 import type { Api, ApiOffline, Bookmark, Item, ItemDetail, LibraryStatus, Progress, Series } from './api.ts'
+import { deviceCopyOf } from './devicecopies.ts'
 import { isLocal, isLocalSource, type LocalShelf } from './local.ts'
 import { t } from './i18n.ts'
 import { progressKey } from './handoff.ts'
@@ -323,7 +324,13 @@ export class Offline implements ApiOffline {
       return w && part.startsWith('p/') ? `${url}${url.includes('?') ? '&' : '?'}w=${w[1]}` : url
     }
     const entry = this.state.entries[id]
-    if (!entry) return null
+    if (!entry) {
+      // the server's item of a file this device has (it went up from here, see devicecopies): its file is that one;
+      // without connection, its cover and pages too (it was opened from there, see fallback)
+      const copy = isLocal(id) ? undefined : deviceCopyOf(this.shelf, id)
+      if (copy === undefined || (part !== 'file' && this.state.online)) return null
+      return this.local(path.replace(`/api/items/${id}/`, `/api/items/${copy}/`))
+    }
     if (part === 'file' && !keptAsFile(entry.item)) return null
     return this.backend.url(id, part)
   }
@@ -390,8 +397,13 @@ export class Offline implements ApiOffline {
     if (base === '/api/items') return this.filter(all, params)
     const one = base.match(/^\/api\/items\/(\d+)$/)
     if (one) {
-      const entry = this.state.entries[Number(one[1])]
-      return entry ? { ...this.withProgress(entry.item), bookmarks: this.marksOf(entry.item.id) } : undefined
+      const id = Number(one[1])
+      const entry = this.state.entries[id]
+      if (entry) return { ...this.withProgress(entry.item), bookmarks: this.marksOf(entry.item.id) }
+      // the server's item of a file this device has: read from it (its progress is still the server item's)
+      const copy = deviceCopyOf(this.shelf, id)
+      if (copy === undefined || !this.shelf) return undefined
+      return this.shelf.detail(copy).then((d) => ({ ...this.withProgress({ ...d, id, source_id: null, meta: {} }), bookmarks: this.marksOf(id) }))
     }
     if (base === '/api/sources' || base === '/api/catalogs' || base === '/api/sources/kinds') return []
     return undefined

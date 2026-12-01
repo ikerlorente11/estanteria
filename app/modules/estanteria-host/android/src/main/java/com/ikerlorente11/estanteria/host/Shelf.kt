@@ -1,6 +1,7 @@
 package com.ikerlorente11.estanteria.host
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -49,7 +50,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Shelf(private val context: Context, private val settings: Settings, private val events: Events, private val picker: Picker) {
     private class Root(val id: Int, val uri: String, var name: String)
-    private class Known(val uri: Uri, val format: String, val name: String)
+    private class Known(val uri: Uri, val format: String, val name: String, val root: Int = LOOSE_ROOT, val folder: String = "", val size: Long = 0)
 
     private val roots = mutableListOf<Root>()
     private val files = mutableListOf<String>()
@@ -123,26 +124,111 @@ class Shelf(private val context: Context, private val settings: Settings, privat
         save()
     }
 
-    /** Adds a file on its own (it shows among «Archivos sueltos»); what it is, listed. */
-    @Synchronized
+    /** Adds a file on its own (it shows among «Archivos sueltos»); what it is, listed. One that this app may read only
+     * now («Abrir con» from another app: Android lets it read the file until it closes, not after) is copied into the
+     * app's own files first (see [copyIn]), so it is still on the shelf the next time. */
     fun addFile(uri: String): JSONObject {
-        val parsed = Uri.parse(uri)
-        val doc = single(parsed) ?: throw IllegalArgumentException("no se encuentra el archivo")
-        val name = doc.name ?: nameOf(parsed) ?: "archivo"
-        val format = formatOf(name) ?: throw IllegalArgumentException(UNSUPPORTED)
-        if (files.none { it == uri }) { files.add(uri); save() }
-        return listed(LOOSE_ROOT, parsed, "", name, format, doc.length(), doc.lastModified() / 1000)
+        var parsed = Uri.parse(uri)
+        if (parsed.scheme == "content" && !keepsAccess(parsed)) {
+            // already in one of the shelf's folders (the Download folder added as a library): that one, not a copy
+            inRoots(parsed)?.let { return it }
+            parsed = copyIn(parsed)      // outside the lock: it may take a while
+        }
+        val kept = parsed.toString()
+        synchronized(this) {
+            val doc = single(parsed) ?: throw IllegalArgumentException("no se encuentra el archivo")
+            val name = doc.name ?: nameOf(parsed) ?: "archivo"
+            val format = formatOf(name) ?: throw IllegalArgumentException(UNSUPPORTED)
+            if (files.none { it == kept }) { files.add(kept); save() }
+            return listed(LOOSE_ROOT, parsed, "", name, format, doc.length(), doc.lastModified() / 1000)
+        }
     }
 
+    /** This app may read the document from now on: it chose it with the system's picker (which keeps that, see
+     * Picker), or the app that handed it lets it keep the permission. */
+    private fun keepsAccess(uri: Uri): Boolean {
+        val resolver = context.contentResolver
+        if (resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }) return true
+        return try { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); true } catch (_: Exception) { false }
+    }
+
+    /** The file of the shelf's folders that a document opened from another app is (same name and size), listed;
+     * null when there is none. First among what the last scan saw, then at the top of each folder (where a browser
+     * downloads: a file that came after that scan), one listing per folder rather than walking them whole. */
+    private fun inRoots(uri: Uri): JSONObject? {
+        val doc = DocumentFile.fromSingleUri(context, uri)
+        val name = doc?.name ?: nameOf(uri) ?: return null
+        val size = doc?.length() ?: 0L
+        if (size <= 0) return null              // a provider that does not say the size: not enough to say it is the same
+        known.values.firstOrNull { it.root != LOOSE_ROOT && it.name == name && it.size == size }?.let { k ->
+            val there = DocumentFile.fromSingleUri(context, k.uri)
+            if (there?.exists() == true) return listed(k.root, k.uri, k.folder, k.name, k.format, k.size, there.lastModified() / 1000)
+        }
+        val format = formatOf(name) ?: return null
+        val currentRoots = synchronized(this) { roots.toList() }
+        for (root in currentRoots) {
+            val found = try { DocumentFile.fromTreeUri(context, Uri.parse(root.uri))?.findFile(name) } catch (_: Exception) { null } ?: continue
+            if (found.isFile && found.length() == size) return listed(root.id, found.uri, "", name, format, size, found.lastModified() / 1000)
+        }
+        return null
+    }
+
+    /** A copy of a document this app may read only for now, among the app's own files (`files/abiertos/`), as its
+     * file:// URI. The same file opened again (same name and size) is the copy made then, not another one. */
+    private fun copyIn(uri: Uri): Uri = synchronized(COPYING) { copyInNow(uri) }
+
+    /** [copyIn], one at a time: the same file opened twice at once (the app handed it again as it started) waits for
+     * the first copy and is that one, not a second «x (2).epub». */
+    private fun copyInNow(uri: Uri): Uri {
+        val doc = DocumentFile.fromSingleUri(context, uri)
+        val name = Net.clean(doc?.name ?: nameOf(uri) ?: "").ifEmpty { "archivo" }
+        if (formatOf(name) == null) throw IllegalArgumentException(UNSUPPORTED)
+        val size = doc?.length() ?: 0L
+        val dir = openedFolder().also { it.mkdirs() }
+        File(dir, name).takeIf { size > 0 && it.isFile && it.length() == size }?.let { return Uri.fromFile(it) }
+        // what a copy cut halfway left (the app closed while copying)
+        val old = System.currentTimeMillis() - 60 * 60 * 1000L
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".part") && f.lastModified() < old }?.forEach { it.delete() }
+        val target = reserveIn(dir, name)
+        val part = File(dir, ".${target.name}.part")
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IllegalStateException("no se puede abrir el archivo")
+            input.use { i -> FileOutputStream(part).use { o -> i.copyTo(o, 64 * 1024) } }
+            // the empty file reserved is replaced (a rename in the same folder: nothing copied again)
+            if (!part.renameTo(target)) throw IllegalStateException("no se pudo dejar en su sitio")
+        } catch (e: Exception) {
+            part.delete()
+            target.delete()
+            throw IllegalStateException("No se pudo guardar «$name» en la estantería: ${e.message ?: e.javaClass.simpleName}")
+        }
+        return Uri.fromFile(target)
+    }
+
+    /** Makes the file, empty, with the first free name in `dir` (`x.epub`, `x (2).epub`…). */
+    private fun reserveIn(dir: File, name: String): File {
+        val ext = Net.extensionOf(name).let { if (it.isEmpty()) "" else ".$it" }
+        val stem = name.removeSuffix(ext).ifEmpty { "archivo" }
+        synchronized(Shelf::class.java) {
+            for (n in 1..10_000) {
+                val file = File(dir, if (n == 1) "$stem$ext" else "$stem ($n)$ext")
+                if (file.createNewFile()) return file
+            }
+        }
+        throw IllegalStateException("No hay nombre libre para «$name».")
+    }
+
+    /** Where the files opened from other apps are copied (see [copyIn]). */
+    private fun openedFolder() = File(context.filesDir, "abiertos")
+
     /** Forgets a file added on its own; one downloaded from a catalog (it lives in the app's `catalogo/`, where
-     * nothing else would reach it) is deleted too. */
+     * nothing else would reach it) or copied from another app (`abiertos/`, see [copyIn]) is deleted too. */
     @Synchronized
     fun removeFile(id: Long) {
         files.filter { idOf(it) == id }.forEach { uri ->
             catalogFile(Uri.parse(uri))?.let { f ->
                 f.delete()
                 // the series' folder goes with its last file
-                f.parentFile?.takeIf { it != Net.folder(context).canonicalFile && it.list()?.isEmpty() == true }?.delete()
+                f.parentFile?.takeIf { it != Net.folder(context).canonicalFile && it != openedFolder().canonicalFile && it.list()?.isEmpty() == true }?.delete()
             }
         }
         files.removeAll { idOf(it) == id }
@@ -152,7 +238,8 @@ class Shelf(private val context: Context, private val settings: Settings, privat
     }
 
     /** A file of the shelf: a content:// URI (the system picker, «Abrir con») or a file:// one, which is only
-     * taken inside the folder of the catalog downloads (see Net): the page may not reach the app's other files. */
+     * taken inside the folder of the catalog downloads (see Net) or of the copies of what other apps opened (see
+     * [copyIn]): the page may not reach the app's other files. */
     private fun single(uri: Uri): DocumentFile? =
         if (uri.scheme == "file") catalogFile(uri)?.let { DocumentFile.fromFile(it) }
         else DocumentFile.fromSingleUri(context, uri)
@@ -161,8 +248,9 @@ class Shelf(private val context: Context, private val settings: Settings, privat
         if (uri.scheme != "file") return null
         val file = File(uri.path ?: return null)
         val folder = Net.folder(context).canonicalFile
-        // in it, or in the folder of a series inside it
-        return file.canonicalFile.takeIf { it.parentFile == folder || it.parentFile?.parentFile == folder }
+        val opened = openedFolder().canonicalFile
+        // in it, or in the folder of a series inside it; or a copy of what another app opened
+        return file.canonicalFile.takeIf { it.parentFile == folder || it.parentFile?.parentFile == folder || it.parentFile == opened }
     }
 
     /** Everything on the shelf now: the files of every folder (and their subfolders) and those added alone. */
@@ -203,7 +291,7 @@ class Shelf(private val context: Context, private val settings: Settings, privat
 
     private fun listed(root: Int, uri: Uri, folder: String, name: String, format: String, size: Long, modified: Long): JSONObject {
         val id = idOf(uri.toString())
-        known[id] = Known(uri, format, name)
+        known[id] = Known(uri, format, name, root, folder, size)
         return JSONObject().put("id", id).put("root", root).put("path", uri.toString()).put("folder", folder).put("name", name)
             .put("format", format).put("size", size).put("modified", modified)
     }
@@ -713,6 +801,8 @@ class Shelf(private val context: Context, private val settings: Settings, privat
         /** 2^50: from here on, items are files of this device (the viewer knows it too, see local.ts). */
         const val LOCAL_BASE = 1L shl 50
         const val LOOSE_ROOT = 1
+        /** the copies of what other apps opened are made one after another (see copyIn) */
+        private val COPYING = Any()
         const val COVER_WIDTH = 400
         const val DEFAULT_CACHE = 1L shl 30
         const val UPLOAD_CHUNK = 32 shl 20

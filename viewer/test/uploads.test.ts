@@ -10,8 +10,12 @@ const storage = new Map<string, string>()
 }
 const { catalogGot, catalogMeta } = await import('../src/lib/catalogdownloads.ts')
 const { keeperOf, resumeUploads } = await import('../src/lib/keeper.ts')
+const { deviceCopyOf } = await import('../src/lib/devicecopies.ts')
 
 const LOCAL = 2 ** 50
+const deleted: number[] = []
+/** what the server made just now of an upload that was cut (see the discarded ones) */
+const madeNow: { id: number; name: string; added: number }[] = []
 const items = new Map<number, any>()
 const uploads: { id: number; dest: string; key?: string }[] = []
 let failWith: Error | null = new Error('HTTP 502')
@@ -37,7 +41,14 @@ const shelf = {
 }
 const store: any = {
   state: { server: true, connected: true, status: { folders: [] } },
-  api: { standalone: false, keptFromCatalogs: async () => got },
+  api: {
+    standalone: false,
+    keptFromCatalogs: async () => got,
+    // the server's reading folder: Korra 02 is there already
+    items: async (q: { folder?: string }) => (q.folder === 'Comics/Korra' ? [{ id: 555, name: 'Korra 02.cbz', added: 0 }, ...madeNow] : []),
+    deleteItem: async (id: number) => { deleted.push(id); return { ok: true } },
+  },
+  refresh: async () => {},
   platform: 'desktop',
   serverName: 'El Archivador',
   shelf,
@@ -86,6 +97,10 @@ assert.deepEqual(uploads.map((u) => [u.id, u.dest, u.key]).sort(), [
 ].sort())
 assert.deepEqual(pending(), [])
 assert.equal(told.length, 1)
+// what went up is the server's item of that same file: on this device already (see devicecopies)
+for (const [n, u] of uploads.entries()) assert.equal(deviceCopyOf(shelf, 901 + n), u.id)
+// what went up before (with its key, the server knows it) is matched with the file here, once asked
+assert.equal(deviceCopyOf(shelf, 77), onServer.id)
 
 // ---- the old videos are looked at once: nothing goes up twice ----
 resumeUploads(store)
@@ -95,7 +110,50 @@ assert.equal(uploads.length, 2)
 // ---- «it is there already» is no failure: it stops being pending ----
 failWith = Object.assign(new Error('Ya hay un archivo en /Lectura/Cómics/Korra/Korra 02.cbz'), { status: 409 })
 const id2 = await keeper.file('cat:korra/2', 'https://x/korra02.cbz', 'Korra 02.cbz', { ...meta, title: 'Korra 02' }, () => {}, new AbortController().signal)
-await keeper.uploaded!(id2)
+assert.deepEqual(await keeper.uploaded!(id2), { id: 555, name: 'Korra 02.cbz', added: 0 })
 assert.deepEqual(pending(), [])
+// the one the server had is this file too
+assert.equal(deviceCopyOf(shelf, 555), id2)
+
+// ---- taken off this device while it goes up, and the server kept it all the same: deleted there too ----
+failWith = null
+const toldBefore = told.length
+const realUpload = shelf.backend.upload
+let cut: () => void = () => {}
+let cutting = new Promise<void>((r) => { cut = r })
+shelf.backend.upload = async () => { await cutting; return { path: '/Lectura/Comics/Korra/Korra 03.cbz', item: { id: 703 } } }
+const id3 = await keeper.file('cat:korra/3', 'https://x/korra03.cbz', 'Korra 03.cbz', { ...meta, title: 'Korra 03' }, () => {}, new AbortController().signal)
+assert.deepEqual(pending(), [id3])
+keeper.discard!(id3)          // «Quitar de este dispositivo» while it goes up
+items.delete(id3)
+cut()
+assert.equal(await keeper.uploaded!(id3), null)
+await settle()
+assert.deepEqual(deleted, [703])
+assert.equal(deviceCopyOf(shelf, 703), undefined)
+assert.deepEqual(pending(), [])
+
+// ---- its upload cut, but the server had it all and made the file: that file is deleted (not one there before) ----
+cutting = new Promise<void>((r) => { cut = r })
+shelf.backend.upload = async () => { await cutting; madeNow.push({ id: 704, name: 'Korra 04.cbz', added: Date.now() / 1000 }); throw new Error('Subida cancelada') }
+const id4 = await keeper.file('cat:korra/4', 'https://x/korra04.cbz', 'Korra 04.cbz', { ...meta, title: 'Korra 04' }, () => {}, new AbortController().signal)
+keeper.discard!(id4)
+items.delete(id4)
+cut()
+await keeper.uploaded!(id4)
+await settle()
+assert.deepEqual(deleted, [703, 704])
+shelf.backend.upload = realUpload
+assert.equal(told.length, toldBefore)        // none of it is a failure to tell
+assert.deepEqual(pending(), [])
+
+// ---- a file downloaded again (same id here) that went up as another item: only the new one is it ----
+const { rememberCopy, serverIdOf } = await import('../src/lib/devicecopies.ts')
+items.set(LOCAL + 900, { id: LOCAL + 900, name: 'x.epub' })
+rememberCopy(LOCAL + 900, 96)
+rememberCopy(LOCAL + 900, 100)
+assert.equal(serverIdOf(LOCAL + 900), 100)
+assert.equal(deviceCopyOf(shelf, 96), undefined)
+assert.equal(deviceCopyOf(shelf, 100), LOCAL + 900)
 
 console.log('uploads ok')

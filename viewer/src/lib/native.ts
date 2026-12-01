@@ -26,6 +26,9 @@ export interface NativeFeatures {
     /** asks for it; true when the person passed */
     unlock(reason: string): Promise<boolean>
   }
+  /** Android: a login code (5 or 6 digits) in what is copied now, or ''; never the rest of what was copied (a
+   * Telegram code copied in its app on this same phone, put in by itself on coming back) */
+  copiedCode?(): Promise<string>
   /** the device's secure store (Android: the Keystore; Windows: the Credential Manager): small secrets that stay
    * on this device, never synced nor backed up (a Telegram session). `set(key, null)` deletes it. */
   secrets?: {

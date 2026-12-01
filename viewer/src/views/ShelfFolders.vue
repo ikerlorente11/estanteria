@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import { promptDialog } from '../lib/dialog'
 import { computed, ref } from 'vue'
 import type { Source } from '../lib/api'
 import { plural, t } from '../lib/i18n'
@@ -45,8 +46,8 @@ async function work(job: () => Promise<unknown>, done?: string) {
 }
 function rescan() { return work(() => shelf.value!.scan()) }
 function remove(s: Source) { return work(() => shelf.value!.removeRoot(-s.id), t('«{name}» ya no está en tu estantería (la carpeta sigue en su sitio).', { name: s.name })) }
-function rename(s: Source) {
-  const name = window.prompt(t('Nombre de la carpeta en tu estantería'), s.name)?.trim()
+async function rename(s: Source) {
+  const name = (await promptDialog({ title: t('Nombre de la carpeta en tu estantería'), value: s.name, ok: t('Guardar') }))?.trim()
   if (name && name !== s.name) return work(() => shelf.value!.renameRoot(-s.id, name))
 }
 </script>

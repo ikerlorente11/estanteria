@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import type { Item } from './api.ts'
+import { rememberCopy, serverIdOf } from './devicecopies.ts'
 import { plural, t } from './i18n.ts'
 import { serverLabel, type Store } from './store.ts'
 
@@ -82,6 +83,12 @@ export async function alreadyOnServer(store: Store, items: Item[], fresh = false
 export async function serverCopyOf(store: Store, item: Item): Promise<Item | null> {
   const shelf = store.shelf
   if (!shelf || !store.state.server) return null
+  // the one it went up as, when it is known (it may have got another name there: «x (2).epub»)
+  const known = serverIdOf(item.id)
+  if (known !== undefined) {
+    const there = await store.api.item(known).catch(() => null)
+    if (there) return there
+  }
   const dest = shelf.uploadPath(item.id, store.state.status?.folders || [])
   if (!dest) return null
   const cut = dest.lastIndexOf('/')
@@ -133,7 +140,8 @@ export async function uploadFiles(store: Store, items: Item[], where: { title: s
     sentOf.set(it.id, 0)
     tally()
     try {
-      await shelf!.backend.upload(it.id, shelf!.uploadPath(it.id, folders), (sent) => { sentOf.set(it.id, sent); tally() })
+      const up = await shelf!.backend.upload(it.id, shelf!.uploadPath(it.id, folders), (sent) => { sentOf.set(it.id, sent); tally() })
+      if (up.item) rememberCopy(it.id, up.item.id)
       run.done++
     } catch (err: any) {
       if (!run.cancelled) {
@@ -166,4 +174,39 @@ export async function uploadFiles(store: Store, items: Item[], where: { title: s
     ? t('{ok} de {n} subidos; fallaron {failed} ({error}).', { ok, n: run.files, failed: run.failed, error: firstError })
     : plural(ok, '{n} archivo subido a {server}.', '{n} archivos subidos a {server}.', { server: serverLabel(store) })) + skipped, run.failed > 0)
   store.refresh()
+}
+
+// ---- files opened from another app («Abrir con»): kept on this device, and offered to go up to the server ----
+const DECLINED_KEY = 'estanteria.uploads.declined'
+/** the files of this device one said not to send up (their ids): not offered again */
+const declined: Record<number, true> = (() => { try { return JSON.parse(localStorage.getItem(DECLINED_KEY) || '{}') } catch (_) { return {} } })()
+/** What is offered now: the files just opened that the server does not have (see UploadOffer). */
+export const uploadOffer = reactive<{ items: Item[] }>({ items: [] })
+
+/** Files just opened from another app: with a server connected, it is asked whether they go up to it too (each
+ * where the rest is, see LocalShelf.uploadPath). Not those it has already, nor those one said not to. */
+export async function offerUpload(store: Store, items: Item[]): Promise<void> {
+  if (!store.shelf || !store.state.server || store.api.standalone) return
+  const fresh = items.filter((i) => !declined[i.id])
+  if (!fresh.length) return
+  let there = new Set<number>()
+  try { there = await alreadyOnServer(store, fresh) } catch (_) { return }       // the server does not answer: not now
+  const offered = fresh.filter((i) => !there.has(i.id))
+  if (offered.length) uploadOffer.items = offered
+}
+
+/** «No»: these are not offered again. */
+export function declineUpload(): void {
+  for (const i of uploadOffer.items) declined[i.id] = true
+  try { localStorage.setItem(DECLINED_KEY, JSON.stringify(declined)) } catch (_) { /* this session only */ }
+  uploadOffer.items = []
+}
+
+/** «Subir»: they go up (in the background; it tells when they are there). */
+export function acceptUpload(store: Store): void {
+  const items = uploadOffer.items
+  uploadOffer.items = []
+  if (!items.length) return
+  const title = items.length === 1 ? items[0].title : plural(items.length, '{n} archivo', '{n} archivos')
+  void uploadFiles(store, items, { title, source: String(items[0].source_id ?? ''), folder: '' })
 }

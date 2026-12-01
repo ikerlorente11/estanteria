@@ -24,7 +24,7 @@ import java.util.TimerTask
  * The port is fixed (the page's localStorage, where the reader's settings and the pending progress
  * live, belongs to the origin, port included); the next ones are tried only if it is taken.
  */
-class HostServer(private val context: Context, port: Int, picker: Picker, activity: () -> Activity?) : NanoHTTPD("127.0.0.1", port) {
+class HostServer(private val context: Context, port: Int, picker: Picker, private val activity: () -> Activity?) : NanoHTTPD("127.0.0.1", port) {
     val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     val settings = Settings(context)
     val events = Events()
@@ -79,6 +79,7 @@ class HostServer(private val context: Context, port: Int, picker: Picker, activi
                 path == "/host/prefs" -> prefsRoute(session)
                 path == "/host/secret" -> secretRoute(session)
                 path == "/host/lock" -> lockRoute(session)
+                path == "/host/clipboard-code" -> json(Response.Status.OK, JSONObject().put("code", copiedCode()))
                 path == "/host/file" -> fileRoute(session)
                 path == "/host/events" -> eventStream()
                 path == "/host/fetch" -> fetchRoute(session)
@@ -129,6 +130,8 @@ class HostServer(private val context: Context, port: Int, picker: Picker, activi
         .put("lock", true)
         .put("saveAs", true)
         .put("share", true)
+        // a login code in what was copied (/host/clipboard-code): Telegram's, copied in its app on this phone
+        .put("clipboardCode", true)
         // since 0.3.0: an upload or a catalog download going on can be cut, and several copies download at once
         .put("cancel", true)
         .put("parallel", 3)
@@ -346,6 +349,22 @@ class HostServer(private val context: Context, port: Int, picker: Picker, activi
     }
 
     // ---- the device's lock (see Lock): GET whether there is one, POST `{ reason }` asks for it and answers `{ ok }` ----
+    /** A login code (5 or 6 digits) in what is copied now, or "": Telegram's, copied in its app on this same phone.
+     * Only the code goes to the page, never the rest of what was copied. Read on the main thread: from Android 10 an
+     * app may read the clipboard only while it is in front (and from 12 the system says it was read). */
+    private fun copiedCode(): String {
+        val current = activity() ?: return ""
+        val text = java.util.concurrent.CompletableFuture<String>()
+        current.runOnUiThread {
+            text.complete(try {
+                val clipboard = current.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(current)?.toString().orEmpty()
+            } catch (_: Exception) { "" })
+        }
+        val copied = try { text.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { "" }
+        return Regex("""(?<!\d)(\d{5,6})(?!\d)""").find(copied)?.groupValues?.get(1).orEmpty()
+    }
+
     private fun lockRoute(session: IHTTPSession): Response = when (session.method) {
         Method.GET -> json(Response.Status.OK, JSONObject().put("available", lock.available()))
         Method.POST -> {

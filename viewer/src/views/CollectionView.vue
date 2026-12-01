@@ -85,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDialog } from '../lib/dialog'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { Item } from '../lib/api'
 import { collection, deleteCollection, membersOf, renameCollection, setInCollection, type Member } from '../lib/collections'
@@ -128,9 +129,11 @@ function rename() {
   renameCollection(props.id, newName.value)
   renaming.value = false
 }
-function remove() {
+async function remove() {
   if (!info.value) return
-  if (!window.confirm(t('¿Borrar la colección «{name}»? Lo que tiene se queda donde está; solo deja de estar agrupado.', { name: info.value.name }))) return
+  if (!(await confirmDialog({ title: t('¿Borrar la colección «{name}»?', { name: info.value.name }),
+    text: t('Lo que tiene se queda donde está; solo deja de estar agrupado.'), ok: t('Borrar'), danger: true }))) return
+  if (!info.value) return
   const name = info.value.name
   deleteCollection(props.id)
   store.notify(t('«{name}» borrada.', { name }))

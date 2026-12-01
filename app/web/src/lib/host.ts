@@ -32,6 +32,8 @@ export interface HostInfo {
   cancel?: boolean
   /** since 0.3.0: how many copies for offline it downloads at once */
   parallel?: number
+  /** a login code in what was copied (/host/clipboard-code): Telegram's, copied in its app on this phone */
+  clipboardCode?: boolean
   /** with the Telegram library: the device's secure store for the page (/host/secret) */
   secrets?: boolean
   /** with the Telegram library: a file written into the shelf a piece at a time (/host/shelf/stream) */
@@ -221,8 +223,9 @@ export function hostNet(): NetBackend {
  * - `lock`: the device's fingerprint, face or PIN, asked by the host (`/host/lock`: GET whether there is one, POST
  *   shows the system's prompt and answers when the person has passed or given up).
  * - `secrets`: small secrets of this device (a Telegram session), kept by the host encrypted (`/host/secret?key=`).
+ * - `copiedCode`: a login code in what was copied (`/host/clipboard-code`: only the code, never the rest).
  */
-export function hostNative(can: Pick<HostInfo, 'volumeKeys' | 'wifiOnly' | 'lock' | 'saveAs' | 'share' | 'secrets'> = {}): NativeFeatures {
+export function hostNative(can: Pick<HostInfo, 'volumeKeys' | 'wifiOnly' | 'lock' | 'saveAs' | 'share' | 'secrets' | 'clipboardCode'> = {}): NativeFeatures {
   const native: NativeFeatures = {}
   if (can.volumeKeys && (window as any).ReactNativeWebView) {
     ;(window as any).__estanteriaKey = (dir: number) => turnPage(dir < 0 ? -1 : 1)
@@ -251,6 +254,8 @@ export function hostNative(can: Pick<HostInfo, 'volumeKeys' | 'wifiOnly' | 'lock
       },
     }
   }
+  // only the code the host finds in what was copied comes here, never the rest
+  if (can.clipboardCode) native.copiedCode = () => host<{ code: string }>('/host/clipboard-code').then((r) => r?.code || '').catch(() => '')
   if (can.lock) {
     native.lock = {
       available: () => host<{ available: boolean }>('/host/lock').then((r) => !!r?.available).catch(() => false),

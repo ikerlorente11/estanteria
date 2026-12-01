@@ -102,6 +102,7 @@ import { deviceWhere } from '../lib/handoff'
 import { timeAgo } from '../lib/follows'
 import { itemFavorite } from '../lib/favorites'
 import { alreadyOnServer } from '../lib/uploads'
+import { rememberCopy } from '../lib/devicecopies'
 
 const props = defineProps<{ id: number }>()
 const store = useStore()
@@ -138,6 +139,7 @@ async function upload() {
   uploading.value = 0.001
   try {
     const done = await store.shelf.backend.upload(item.value.id, dest, (sent, total) => { uploading.value = Math.max(0.001, sent / Math.max(1, total)) })
+    if (done.item) rememberCopy(item.value.id, done.item.id)
     store.notify(t('Subido a {path}.', { path: done.path }))
     uploading.value = null
     uploadedAlready.value = true

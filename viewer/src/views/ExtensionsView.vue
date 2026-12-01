@@ -74,6 +74,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDialog } from '../lib/dialog'
 import Pick from './Pick.vue'
 import { computed, onMounted, ref } from 'vue'
 import { languageName } from '../lib/catalogs'
@@ -176,7 +177,7 @@ async function addStore() {
   busy.value = ''
 }
 async function removeStore(url: string) {
-  if (!server || !window.confirm(t('¿Quitar este repositorio? Las extensiones instaladas se quedan.'))) return
+  if (!server || !(await confirmDialog({ title: t('¿Quitar este repositorio?'), text: t('Las extensiones instaladas se quedan.'), ok: t('Quitar') }))) return
   busy.value = 'store'
   try { await suwayomiRemoveStore(net, server, url); await load(true) } catch (err: any) { store.notify(err?.message || String(err), true) }
   busy.value = ''

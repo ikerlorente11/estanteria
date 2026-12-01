@@ -154,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDialog } from '../lib/dialog'
 import Pick from './Pick.vue'
 import { useSync } from '../lib/favorites'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
@@ -249,8 +250,8 @@ async function refreshRepo(url: string) {
   try { await reg!.addRepo(store.net || browserNet, url); store.notify(t('Repositorio al día.')) } catch (err: any) { store.notify(err?.message || String(err), true) }
   working.value = false
 }
-function remove(c: CatalogDef) {
-  if (!window.confirm(t('¿Quitar «{name}»? Lo que descargaste de él se queda en tu estantería.', { name: c.name }))) return
+async function remove(c: CatalogDef) {
+  if (!(await confirmDialog({ title: t('¿Quitar «{name}»?', { name: c.name }), text: t('Lo que descargaste de él se queda en tu estantería.'), ok: t('Quitar') }))) return
   reg!.remove(c.id)
 }
 

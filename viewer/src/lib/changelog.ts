@@ -16,6 +16,22 @@ export type ChangelogPlatform = 'android' | 'desktop'
 export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
   android: [
     {
+      version: '0.6.1',
+      date: '2026-12-01',
+      notes: [
+        { es: 'Lo abierto desde otra app ya no desaparece al cerrar la estantería: se guarda una copia (o se usa el de tus carpetas si ya está en ellas).',
+          en: 'What you open from another app no longer disappears when the shelf closes: a copy is kept (or the one in your folders is used, if it is there).' },
+        { es: 'Lo que descargas (de Telegram o de un catálogo) sale al momento en la estantería, en la carpeta donde va a quedar, sin recargar; cuando llega a tu servidor, esa copia y la del servidor son la misma: no te ofrece descargarlo otra vez y se lee de aquí.',
+          en: 'What you download (from Telegram or a catalog) shows at once on the shelf, in the folder it will be in, without reloading; once it reaches your server, that copy and the server’s are the same: it does not offer to download it again and it is read from here.' },
+        { es: 'Un solo «Borrar»: si está aquí y en tu servidor te pregunta si lo quitas solo de este dispositivo o de todos lados; en las carpetas también. Las preguntas salen con el aspecto de la app, no con el aviso del sistema.',
+          en: 'One «Delete»: if it is here and on your server it asks whether to remove it only from this device or from everywhere; in folders too. Questions show in the app’s look, not the system’s dialog.' },
+        { es: 'Lo que abres desde otra app («Abrir con») se queda en tu estantería y te pregunta si lo subes a tu servidor.',
+          en: 'What you open from another app («Open with») stays on your shelf, and it asks whether to upload it to your server.' },
+        { es: 'Entrar en Telegram desde el mismo móvil: «Entrar con el teléfono» te lleva al chat donde llega el código y, al volver, se pone solo.',
+          en: 'Signing in to Telegram from the same phone: «Sign in with your phone» takes you to the chat where the code arrives and, when you come back, it is filled in by itself.' },
+      ],
+    },
+    {
       version: '0.6.0',
       date: '2026-11-30',
       notes: [
@@ -185,6 +201,18 @@ export const CHANGELOG: Record<ChangelogPlatform, Release[]> = {
     },
   ],
   desktop: [
+    {
+      version: '0.6.7',
+      date: '2026-12-01',
+      notes: [
+        { es: 'Lo que descargas (de Telegram o de un catálogo) sale al momento en la estantería, en la carpeta donde va a quedar, sin recargar; cuando llega a tu servidor, esa copia y la del servidor son la misma: no te ofrece descargarlo otra vez y se lee de aquí.',
+          en: 'What you download (from Telegram or a catalog) shows at once on the shelf, in the folder it will be in, without reloading; once it reaches your server, that copy and the server’s are the same: it does not offer to download it again and it is read from here.' },
+        { es: 'Un solo «Borrar»: si está aquí y en tu servidor te pregunta si lo quitas solo de este dispositivo o de todos lados; en las carpetas también. Las preguntas salen con el aspecto de la app, no con el aviso del sistema.',
+          en: 'One «Delete»: if it is here and on your server it asks whether to remove it only from this device or from everywhere; in folders too. Questions show in the app’s look, not the system’s dialog.' },
+        { es: 'Lo que abres desde otra app («Abrir con») se queda en tu estantería y te pregunta si lo subes a tu servidor.',
+          en: 'What you open from another app («Open with») stays on your shelf, and it asks whether to upload it to your server.' },
+      ],
+    },
     {
       version: '0.6.6',
       date: '2026-11-30',

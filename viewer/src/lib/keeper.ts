@@ -12,6 +12,7 @@ import type { Api, Item } from './api.ts'
 import { reactive } from 'vue'
 import { cancelled, catalogGot, catalogGotFrom, catalogMeta, type CatalogMeta } from './catalogdownloads.ts'
 import { t } from './i18n.ts'
+import { rememberCopy } from './devicecopies.ts'
 import { catalogFolder, isLocal, seriesOfTitle } from './local.ts'
 import { inPieces, writeStream, type StreamSource } from './net.ts'
 import { authOf } from './netimages.ts'
@@ -48,6 +49,9 @@ export interface Keeper {
   /** an app: the server's item of what was just kept here, once it went up (null: no server, or it did not go up).
    * What is put in a collection right after keeping it is put there with it, so every device has it. */
   uploaded?(id: number): Promise<Item | null>
+  /** an app: what was kept here is being taken off this device before it got to the server: it must not stay there
+   * (its upload is cut; if the server takes it all the same, what it made of it is deleted) */
+  discard?(id: number): void
   /** an app: sends up again what was kept here and did not get to the server (offline, the server down, or one that
    * did not take that kind yet), quietly; `store` is the one in use now (its api, the server's) */
   resume?(store: Store): Promise<void>
@@ -89,6 +93,15 @@ function deviceKeeper(store: Store): Keeper {
   /** what is on its way up in this run (resume does not send it twice) */
   const going = new Set<number>()
   let resuming = false
+  /** taken off this device while on their way up: what the server makes of them is deleted (see Keeper.discard) */
+  const discarded = new Set<number>()
+  /** the server's file just made of one that was discarded: deleted */
+  const undo = (id: number) => { store.api.deleteItem(id).catch(() => {}).finally(refresh) }
+  /** what the server says it kept from catalogs was matched once with what is here (see resume) */
+  let matched = false
+  /** the library asked again (in the background), so what was just kept shows at once: this device's «Descargas»
+   * and, once it went up, the server's folder of it (without it, only after reloading the page) */
+  const refresh = () => { Promise.resolve().then(() => store.refresh?.()).catch(() => {}) }
   /** `key`: only for what the page fetched by itself (see Keeper.stream); the rest goes up as always, without it.
    * Until the server has it, it is pending (see resume); `quiet`: sent again by resume, without telling. */
   function toServer(item: Item, meta: CatalogMeta, key?: string, quiet = false) {
@@ -101,15 +114,52 @@ function deviceKeeper(store: Store): Keeper {
     const gotThere = () => { delete pending[item.id]; savePending() }
     ups = ups.then(async () => {
       if (!store.state.server) { going.delete(item.id); return done(null) }
+      // taken off this device before its turn came: nothing to send
+      if (!shelf.has(item.id)) { discarded.delete(item.id); gotThere(); going.delete(item.id); return done(null) }
       const folder = catalogFolder(meta, [...(store.state.status?.folders || []), ...madeFolders])
       const dest = `${folder}/${item.name}`
+      const started = Date.now() / 1000
       try {
-        done((await shelf.backend.upload(item.id, dest, () => {}, key)).item)
+        const up = (await shelf.backend.upload(item.id, dest, () => {}, key)).item
+        if (discarded.delete(item.id)) {
+          // taken off this device while it went up, and it got there all the same: not wanted there either
+          gotThere()
+          if (up) undo(up.id)
+          return done(null)
+        }
+        // the server's item is this same file: it counts as being on this device (see devicecopies)
+        if (up) rememberCopy(item.id, up.id)
+        done(up)
         madeFolders.add(folder)
         gotThere()
+        refresh()
       } catch (err: any) {
+        const there409 = err?.status === 409 || /ya hay/i.test(String(err?.message || err))
+        if (discarded.delete(item.id)) {
+          gotThere()
+          done(null)
+          // its upload was cut, but the server may have had it all and kept it: the file of that name it made since
+          // (one that was there before is not this one: that is the «it is there already» answer)
+          if (!there409) {
+            const name = item.name.toLowerCase()
+            const made = await Promise.resolve().then(() => store.api.items({ folder, direct: true, source: 'archivador', limit: 1000 }))
+              .then((got) => got.find((i) => (i.name || '').toLowerCase() === name && (i.added || 0) >= started - 5) || null).catch(() => null)
+            if (made) undo(made.id)
+          }
+          return
+        }
+        if (there409) {
+          // it is there already (downloaded again, or on another device before): that one is this file too
+          gotThere()
+          const name = item.name.toLowerCase()
+          const there = await Promise.resolve().then(() => store.api.items({ folder, direct: true, source: 'archivador', limit: 1000 }))
+            .then((got) => got.find((i) => (i.name || '').toLowerCase() === name) || null).catch(() => null)
+          if (there) { rememberCopy(item.id, there.id); refresh() }
+          return done(there)
+        }
         done(null)
-        if (err?.status === 409 || /ya hay/i.test(String(err?.message || err))) return gotThere()      // it is there already
+        // taken off this device while it went up (its upload cut): not a failure, and nothing left to send
+        if (!shelf.has(item.id)) return gotThere()
         if (quiet) return
         // a server that does not take videos yet (an older one): it stays here, and goes up once it does
         if (meta.kind === 'video' && /no lee ese tipo/i.test(String(err?.message || err))) {
@@ -129,15 +179,26 @@ function deviceKeeper(store: Store): Keeper {
     where: 'device',
     has: (id) => id !== undefined && shelf.has(id),
     uploaded: (id) => upped.get(id) || Promise.resolve(null),
+    discard(id) {
+      if (!(String(id) in pending)) return
+      discarded.add(id)
+      shelf.backend.cancelUpload?.(id).catch(() => {})
+    },
     async resume(now) {
       if (resuming || !now.state.server || !now.state.connected || now.api.standalone) return
       resuming = true
       try {
         seedPending()
         const ids = Object.keys(pending).map(Number).filter((id) => !going.has(id))
-        if (!ids.length) return
         // what goes up with its key gets a free name on the server (never «it is there already»): asked first
-        const got = ids.some((id) => pending[id]) ? await now.api.keptFromCatalogs() : {}
+        const ask = !matched || ids.some((id) => pending[id])
+        const got = ask ? await now.api.keptFromCatalogs() : {}
+        if (ask && !matched) {
+          // what was kept here and went up before this device remembered its server item (see devicecopies)
+          matched = true
+          for (const [key, id] of Object.entries(catalogGot)) if (got[key] !== undefined && shelf.has(id)) rememberCopy(id, got[key])
+        }
+        if (!ids.length) return
         for (const id of ids) {
           const key = pending[id]
           const item = shelf.has(id) ? (shelf.item(id) as Item | null) : null
@@ -168,6 +229,7 @@ function deviceKeeper(store: Store): Keeper {
       const uri = await net.download(url, name, authOf(url), progress, seriesFolder(meta), signal)
       const [item] = await shelf.addFiles([uri])
       toServer(item, meta)
+      refresh()
       return item.id
     },
     async chapter(_key, chapter, meta, progress, signal) {
@@ -187,12 +249,14 @@ function deviceKeeper(store: Store): Keeper {
       const uri = await net.save(chapter.name, new Blob([zip.buffer as ArrayBuffer], { type: 'application/vnd.comicbook+zip' }), seriesFolder(meta))
       const [item] = await shelf.addFiles([uri])
       toServer(item, meta)
+      refresh()
       return item.id
     },
     async stream(key, file, name, meta, progress, signal) {
       const uri = await writeStream(net, name, seriesFolder(meta), file, progress, signal)
       const [item] = await shelf.addFiles([uri])
       toServer(item, meta, key)
+      refresh()
       return item.id
     },
   }
@@ -275,6 +339,11 @@ export function serverKeeper(api: Api, state: Store['state']): Keeper & { load()
       }
     },
   }
+}
+
+/** What was kept here and has not got to the server yet (its ids here): it goes up in a moment, or once it can. */
+export function pendingUploads(): number[] {
+  return Object.keys(pending).map(Number)
 }
 
 /** An app, connected to its server: what was kept here and did not get there goes up now (see Keeper.resume). */

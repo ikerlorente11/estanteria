@@ -25,6 +25,7 @@ import { computed } from 'vue'
 import type { Item } from '../lib/api'
 import { appSettings } from '../lib/appsettings'
 import { plural, t } from '../lib/i18n'
+import { deviceCopyOf } from '../lib/devicecopies'
 import { isLocal } from '../lib/local'
 import { kindLabel, percentOf, shortTitle, sourceName, useStore } from '../lib/store'
 import Cover from './Cover.vue'
@@ -35,7 +36,12 @@ const store = useStore()
 const origin = computed(() => sourceName(props.item, store.state.status?.sources))
 const local = computed(() => isLocal(props.item.id))
 /** 'done' when kept on this device, 'running'/'waiting' while downloading, '' else */
-const kept = computed(() => { const s = store.offline?.status(props.item.id) || ''; return s === 'error' ? '' : s })
+const kept = computed(() => {
+  const s = store.offline?.status(props.item.id) || ''
+  if (s && s !== 'error') return s
+  // the server's item of a file this device has (downloaded here, then it went up): it is here already
+  return !local.value && deviceCopyOf(store.shelf, props.item.id) !== undefined ? 'done' : ''
+})
 
 const percent = computed(() => percentOf(props.item))
 const done = computed(() => !!props.item.progress?.finished)

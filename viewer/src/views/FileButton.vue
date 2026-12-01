@@ -45,6 +45,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ItemDetail } from '../lib/api'
+import { deviceCopyOf } from '../lib/devicecopies'
 import { keptAsFile } from '../lib/offline'
 import { t } from '../lib/i18n'
 import type { FileToHand } from '../lib/native'
@@ -67,7 +68,9 @@ const root = ref<HTMLElement>()
 const offline = computed(() => store.offline)
 const status = computed(() => offline.value?.status(props.item.id) || '')
 const busy = computed(() => status.value === 'running' || status.value === 'waiting')
-const have = computed(() => props.local || status.value === 'done')
+/** the server's item of a file this device has (downloaded here, then it went up): it is on this device already */
+const copy = computed(() => (props.local ? undefined : deviceCopyOf(store.shelf, props.item.id)))
+const have = computed(() => props.local || status.value === 'done' || copy.value !== undefined)
 const canDownload = computed(() => props.item.format !== 'folder')
 
 const percent = computed(() => {
@@ -104,7 +107,7 @@ function file(): FileToHand {
   }
 }
 /** a comic or a PDF kept for reading offline is its pages, not the file: the original comes from the server */
-const needsServer = computed(() => !props.local && !keptAsFile(props.item))
+const needsServer = computed(() => !props.local && copy.value === undefined && !keptAsFile(props.item))
 const canSave = computed(() => true)
 const canShare = computed(() => !!store.native?.share || (typeof navigator.share === 'function' && typeof navigator.canShare === 'function'))
 const canUpload = computed(() => !!store.state.server && (props.local || !!props.item.source_id))

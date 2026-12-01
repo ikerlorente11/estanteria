@@ -177,6 +177,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDialog } from '../lib/dialog'
 import Pick from './Pick.vue'
 import { useSync } from '../lib/favorites'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
@@ -281,12 +282,15 @@ async function saveLibrary() {
 }
 async function removeLibrary(l: Library) {
   const guest = isGuestLibrary(l)
-  const question = guest
-    ? t('¿Salir de «{name}»? Este dispositivo deja de tener acceso a ese catálogo (lo descargado se queda aquí). Para volver hará falta otra invitación.', { name: l.name })
+  const sure = await confirmDialog(guest
+    ? { title: t('¿Salir de «{name}»?', { name: l.name }),
+        text: t('Este dispositivo deja de tener acceso a ese catálogo (lo descargado se queda aquí). Para volver hará falta otra invitación.'), ok: t('Salir'), danger: true }
     : l.type === 'telegram'
-      ? t('¿Quitar «{name}»? Se cierra la sesión de Telegram de este dispositivo y deja de salir en tus otros dispositivos (lo descargado se queda donde esté).', { name: l.name })
-      : t('¿Quitar «{name}»? Se olvida su contraseña y sus elementos dejan de estar en tu estantería (lo descargado y lo leído se quedan en este dispositivo).', { name: l.name })
-  if (!window.confirm(question)) return
+      ? { title: t('¿Quitar «{name}»?', { name: l.name }),
+          text: t('Se cierra la sesión de Telegram de este dispositivo y deja de salir en tus otros dispositivos (lo descargado se queda donde esté).'), ok: t('Quitar') }
+      : { title: t('¿Quitar «{name}»?', { name: l.name }),
+          text: t('Se olvida su contraseña y sus elementos dejan de estar en tu estantería (lo descargado y lo leído se quedan en este dispositivo).'), ok: t('Quitar') })
+  if (!sure) return
   saving.value = true
   try {
     const server = guest ? suwayomiServer(l.id) : null
@@ -380,7 +384,8 @@ async function inviteDevice(id: number, name: string) {
   saving.value = false
 }
 async function dropGuest(id: number, name: string) {
-  if (!window.confirm(t('¿Quitarle el acceso a {name}? Todos sus dispositivos dejan de poder entrar al momento (lo que haya descargado se queda en ellos).', { name }))) return
+  if (!(await confirmDialog({ title: t('¿Quitarle el acceso a {name}?', { name }),
+    text: t('Todos sus dispositivos dejan de poder entrar al momento (lo que haya descargado se queda en ellos).'), ok: t('Quitar el acceso'), danger: true }))) return
   saving.value = true
   try { await store.api.dropGuest(id); store.notify(t('{name} ya no tiene acceso.', { name })); await loadGuests() } catch (err: any) { store.notify(err?.message || String(err), true) }
   saving.value = false
@@ -458,7 +463,8 @@ async function toggle(s: Source) {
   try { await store.api.changeSource(s.id, { enabled: !s.enabled }); await load() } catch (err: any) { store.notify(err?.message || String(err), true) }
 }
 async function remove(s: Source) {
-  if (!window.confirm(t('¿Quitar «{name}»? Sus elementos desaparecen de la biblioteca (el progreso guardado en ese servidor se queda allí).', { name: s.name }))) return
+  if (!(await confirmDialog({ title: t('¿Quitar «{name}»?', { name: s.name }),
+    text: t('Sus elementos desaparecen de la biblioteca (el progreso guardado en ese servidor se queda allí).'), ok: t('Quitar') }))) return
   try {
     await store.api.deleteSource(s.id)
     store.notify(t('Biblioteca quitada.'))

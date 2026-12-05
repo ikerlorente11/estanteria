@@ -42,6 +42,13 @@
         "releaseStatus": "completed",
         "serviceAccountKeyPath": "./credentials/play-service-account.json"
       }
+    },
+    "closed": {
+      "android": {
+        "track": "alpha",
+        "releaseStatus": "completed",
+        "serviceAccountKeyPath": "./credentials/play-service-account.json"
+      }
     }
   }
 }
